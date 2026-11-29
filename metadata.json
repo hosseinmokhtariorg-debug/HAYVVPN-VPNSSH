@@ -1,0 +1,6 @@
+{
+  "name": "HAYV VPN",
+  "description": "Native Android SSH VPN client with VpnService TUN-to-SOCKS5 engine, Smart Connect, Kill Switch, and self-hosted FastAPI/PostgreSQL backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
