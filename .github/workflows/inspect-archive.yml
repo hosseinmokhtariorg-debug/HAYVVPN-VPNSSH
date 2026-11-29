@@ -8,7 +8,7 @@ on:
       - main
     paths:
       - "hayv-vpn (7).zip"
-      - ".github/workflows/build-apk.yml"
+      - ".github/workflows/inspect-archive.yml"
 
 permissions:
   contents: read
@@ -95,7 +95,9 @@ jobs:
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         shell: bash
