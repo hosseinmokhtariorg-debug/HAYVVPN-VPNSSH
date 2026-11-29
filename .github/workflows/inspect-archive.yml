@@ -1,0 +1,179 @@
+
+name: HAYV VPN - Android APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "hayv-vpn (7).zip"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hayv-vpn-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Extract, Test and Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Verify ZIP archive
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_FILE="hayv-vpn (7).zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "::error::ZIP file not found: $ZIP_FILE"
+            exit 1
+          fi
+
+          echo "Checking ZIP integrity..."
+          unzip -t "$ZIP_FILE"
+
+      - name: Extract Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          UNPACK_DIR="$RUNNER_TEMP/hayv-unpacked"
+          mkdir -p "$UNPACK_DIR"
+
+          unzip -q "hayv-vpn (7).zip" -d "$UNPACK_DIR"
+
+          mapfile -t ROOTS < <(
+            find "$UNPACK_DIR" -maxdepth 5 \
+              -type f -name "settings.gradle.kts" \
+              -printf '%h\n'
+          )
+
+          if [ "${#ROOTS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one Android Gradle project root."
+            printf '%s\n' "${ROOTS[@]:-No project root found}"
+            exit 1
+          fi
+
+          PROJECT_ROOT="${ROOTS[0]}"
+
+          for FILE in \
+            "settings.gradle.kts" \
+            "build.gradle.kts" \
+            "gradlew" \
+            "app/build.gradle.kts" \
+            "app/src/main/AndroidManifest.xml"
+          do
+            if [ ! -f "$PROJECT_ROOT/$FILE" ]; then
+              echo "::error::Missing required project file: $FILE"
+              exit 1
+            fi
+          done
+
+          chmod +x "$PROJECT_ROOT/gradlew"
+
+          echo "PROJECT_ROOT=$PROJECT_ROOT" >> "$GITHUB_ENV"
+
+          echo "Project structure validated."
+          echo "Project root: $PROJECT_ROOT"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check Gradle environment
+        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          java -version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+          ./gradlew --version
+
+      - name: Validate Gradle configuration
+        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ./gradlew --no-daemon \
+            --stacktrace \
+            projects
+
+      - name: Run unit tests
+        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ./gradlew --no-daemon \
+            --stacktrace \
+            :app:testDebugUnitTest
+
+      - name: Build Debug APK
+        working-directory: ${{ env.PROJECT_ROOT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ./gradlew --no-daemon \
+            --stacktrace \
+            :app:assembleDebug
+
+      - name: Verify APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK_DIR="$PROJECT_ROOT/app/build/outputs/apk/debug"
+
+          if [ ! -d "$APK_DIR" ]; then
+            echo "::error::APK output directory not found."
+            exit 1
+          fi
+
+          find "$APK_DIR" -maxdepth 1 -type f -name "*.apk" -print
+
+          if ! find "$APK_DIR" -maxdepth 1 -type f -name "*.apk" | grep -q .; then
+            echo "::error::No APK file was generated."
+            exit 1
+          fi
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HAYV-VPN-debug-apk
+          path: ${{ env.PROJECT_ROOT }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
