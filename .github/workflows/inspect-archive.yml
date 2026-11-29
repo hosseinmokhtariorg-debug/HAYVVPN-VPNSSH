@@ -1,0 +1,244 @@
+
+name: Inspect Android Source Archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect HAYV VPN ZIP
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect ZIP archive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          import zipfile
+          from pathlib import Path
+
+          report = []
+          report.append("HAYV VPN - ANDROID SOURCE INSPECTION")
+          report.append("=" * 60)
+
+          archive = Path("hayv-vpn (7).zip")
+
+          if not archive.exists():
+              zip_files = list(Path(".").glob("*.zip"))
+              if len(zip_files) == 1:
+                  archive = zip_files[0]
+              else:
+                  report.append("ERROR: ZIP archive could not be identified.")
+                  report.append("ZIP files found:")
+                  for item in zip_files:
+                      report.append(str(item))
+                  Path("archive-inspection.txt").write_text(
+                      "\n".join(report), encoding="utf-8"
+                  )
+                  raise SystemExit(1)
+
+          report.append(f"Archive: {archive.name}")
+          report.append(f"Size: {archive.stat().st_size} bytes")
+          report.append("")
+
+          try:
+              with zipfile.ZipFile(archive, "r") as zf:
+                  all_names = sorted(zf.namelist())
+
+                  bad_file = zf.testzip()
+                  if bad_file:
+                      report.append(f"ZIP ERROR: Corrupt file: {bad_file}")
+                  else:
+                      report.append("ZIP integrity: OK")
+
+                  report.append("")
+                  report.append("PROJECT FILE INVENTORY")
+                  report.append("-" * 60)
+
+                  for name in all_names[:500]:
+                      report.append(name)
+
+                  if len(all_names) > 500:
+                      report.append(
+                          f"... {len(all_names) - 500} additional files omitted"
+                      )
+
+                  report.append("")
+                  report.append(f"Total ZIP entries: {len(all_names)}")
+
+                  wanted_names = (
+                      "settings.gradle",
+                      "settings.gradle.kts",
+                      "build.gradle",
+                      "build.gradle.kts",
+                      "gradle.properties",
+                      "gradle-wrapper.properties",
+                      "libs.versions.toml",
+                      "AndroidManifest.xml",
+                  )
+
+                  candidates = []
+
+                  for name in all_names:
+                      base = name.rsplit("/", 1)[-1]
+
+                      if base in wanted_names:
+                          candidates.append(name)
+                      elif (
+                          base.endswith(".gradle")
+                          or base.endswith(".gradle.kts")
+                      ):
+                          candidates.append(name)
+
+                  report.append("")
+                  report.append("GRADLE AND ANDROID CONFIGURATION")
+                  report.append("-" * 60)
+
+                  if not candidates:
+                      report.append("No Gradle or Android configuration files found.")
+
+                  for name in candidates:
+                      report.append("")
+                      report.append(f"FILE: {name}")
+                      report.append("-" * 40)
+
+                      try:
+                          data = zf.read(name)
+                          content = data.decode("utf-8", errors="replace")
+                      except Exception as exc:
+                          report.append(f"Could not read file: {exc}")
+                          continue
+
+                      lines = content.splitlines()
+
+                      if not lines:
+                          report.append("[Empty file]")
+                          continue
+
+                      for number, line in enumerate(lines[:250], start=1):
+                          report.append(f"{number:04d}: {line}")
+
+                      if len(lines) > 250:
+                          report.append("... remaining lines omitted")
+
+                  report.append("")
+                  report.append("DETECTED BUILD SETTINGS")
+                  report.append("-" * 60)
+
+                  config_text = ""
+
+                  for name in candidates:
+                      try:
+                          config_text += "\n" + zf.read(name).decode(
+                              "utf-8", errors="replace"
+                          )
+                      except Exception:
+                          pass
+
+                  patterns = {
+                      "compileSdk": r"\bcompileSdk(?:Version)?\s*[=( ]+\s*(\d+)",
+                      "minSdk": r"\bminSdk(?:Version)?\s*[=( ]+\s*(\d+)",
+                      "targetSdk": r"\btargetSdk(?:Version)?\s*[=( ]+\s*(\d+)",
+                      "ndkVersion": r"\bndkVersion\s*[=( ]+\s*['\"]([^'\"]+)",
+                      "Android Gradle Plugin": (
+                          r"""com\.android\.(?:application|library).*?version\s*['"]([^'"]+)"""
+                      ),
+                  }
+
+                  for label, pattern in patterns.items():
+                      matches = re.findall(
+                          pattern, config_text, flags=re.DOTALL
+                      )
+                      unique = list(dict.fromkeys(matches))
+                      report.append(
+                          f"{label}: {', '.join(unique) if unique else 'Not detected'}"
+                      )
+
+                  report.append("")
+                  report.append("GRADLE WRAPPER VERSION")
+                  report.append("-" * 60)
+
+                  wrapper_files = [
+                      name for name in all_names
+                      if name.endswith("gradle-wrapper.properties")
+                  ]
+
+                  if wrapper_files:
+                      for name in wrapper_files:
+                          report.append(f"FILE: {name}")
+                          content = zf.read(name).decode(
+                              "utf-8", errors="replace"
+                          )
+                          for line in content.splitlines():
+                              if "distributionUrl" in line:
+                                  report.append(line)
+                  else:
+                      report.append("Gradle wrapper properties not found.")
+
+                  report.append("")
+                  report.append("ANDROID MODULE DETECTION")
+                  report.append("-" * 60)
+
+                  module_files = [
+                      name for name in all_names
+                      if name.endswith("AndroidManifest.xml")
+                  ]
+
+                  if module_files:
+                      for name in module_files:
+                          report.append(name)
+                  else:
+                      report.append("No AndroidManifest.xml files found.")
+
+                  report.append("")
+                  report.append("NATIVE BUILD FILES")
+                  report.append("-" * 60)
+
+                  native_files = [
+                      name for name in all_names
+                      if name.endswith((
+                          "CMakeLists.txt",
+                          "Android.mk",
+                          "Application.mk"
+                      ))
+                  ]
+
+                  if native_files:
+                      report.extend(native_files)
+                  else:
+                      report.append("No native build files detected.")
+
+                  report.append("")
+                  report.append("INSPECTION COMPLETED")
+                  report.append("=" * 60)
+
+          except zipfile.BadZipFile:
+              report.append("ERROR: The ZIP archive is invalid or corrupted.")
+
+          except Exception as exc:
+              report.append(f"INSPECTION ERROR: {type(exc).__name__}: {exc}")
+
+          finally:
+              Path("archive-inspection.txt").write_text(
+                  "\n".join(report),
+                  encoding="utf-8"
+              )
+
+          print("\n".join(report))
+          PY
+
+      - name: Upload inspection report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hayv-vpn-archive-inspection
+          path: archive-inspection.txt
+          if-no-files-found: warn
+          retention-days: 7
