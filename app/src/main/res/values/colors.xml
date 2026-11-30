@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hayv_bg_deep">#FF040814</color>
+    <color name="hayv_bg_navy">#FF0B1224</color>
+    <color name="hayv_electric_blue">#FF2563EB</color>
+    <color name="hayv_cyan">#FF38BDF8</color>
+    <color name="hayv_emerald">#FF34D399</color>
+</resources>

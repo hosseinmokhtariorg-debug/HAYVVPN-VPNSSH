@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HAYV VPN</string>
+    <string name="vpn_notification_channel_name">تونل HAYV VPN</string>
+    <string name="vpn_notification_channel_desc">وضعیت زنده اتصال تونل امن SSH</string>
+    <string name="vpn_notification_title_connected">HAYV VPN · محافظت‌شده</string>
+    <string name="vpn_notification_title_connecting">HAYV VPN · در حال اتصال…</string>
+    <string name="vpn_notification_title_killswitch">HAYV VPN · Kill Switch فعال</string>
+    <string name="vpn_notification_disconnect">قطع اتصال</string>
+</resources>
